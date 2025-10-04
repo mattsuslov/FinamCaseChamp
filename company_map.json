@@ -1,0 +1,12 @@
+{
+"AAPL": ["Apple", "Apple Inc."],
+"MSFT": ["Microsoft", "Microsoft Corp"],
+"TSLA": ["Tesla", "Tesla, Inc."],
+"NVDA": ["NVIDIA", "NVIDIA Corp"],
+"AMZN": ["Amazon", "Amazon.com"],
+"GOOGL": ["Google", "Alphabet"],
+"META": ["Meta", "Facebook"],
+"JPM": ["JPMorgan", "JPMorgan Chase"],
+"BAC": ["Bank of America"],
+"AMD": ["Advanced Micro Devices", "AMD"]
+}

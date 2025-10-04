@@ -64,25 +64,11 @@ class NewsItem(BaseModel):
 
 
 class YahooFinanceLatestNewsCollector:
-    def __init__(self, kafka_bootstrap_servers: str = 'localhost:9092', 
-                 kafka_topic: str = 'yahoo_latest_news'):
-        self.kafka_topic = kafka_topic
-        self.producer = KafkaProducer(
-            bootstrap_servers=kafka_bootstrap_servers,
-            value_serializer=lambda x: json.dumps(x, default=str, ensure_ascii=False).encode('utf-8'),
-            key_serializer=lambda x: x.encode('utf-8') if x else None,
-            acks='all',
-            retries=3
-        )
+    def __init__(self):
         self.logger = logging.getLogger(self.__class__.__name__)
-        self.sent_urls = set()  # Для дедупликации
-        
-        # URLs для парсинга
         self.rss_feeds = [
             'https://www.yahoo.com/news/rss',
         ]
-        
-        # HTTP сессия
         self.session = requests.Session()
         self.session.headers.update({
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36'
@@ -151,138 +137,34 @@ class YahooFinanceLatestNewsCollector:
                 return element.get_text().strip()
         return ""
 
-    def send_to_kafka(self, news_items: List[dict]) -> int:
-        """Отправляет новости в Kafka по одной"""
-        sent_count = 0
-        
-        self.logger.info(f"📤 Starting to send {len(news_items)} news items to Kafka topic '{self.kafka_topic}'")
-        
-        for idx, news_item in enumerate(news_items):
-            try:
-                # Дедупликация по URL
-                news_url = news_item.get('link', '')
-                if news_url in self.sent_urls:
-                    self.logger.info(f"⏭️ Skipping duplicate news {idx + 1}: {news_url}")
-                    continue
-                
-                title = news_item.get('title', 'No title')
-                self.logger.info(f"📨 Sending news {idx + 1}/{len(news_items)}: '{title[:50]}...'")
-                
-                # Ключ для партиционирования
-                key = news_item.get('collection_method', 'unknown')
-                
-                # Отправляем в Kafka
-                future = self.producer.send(
-                    self.kafka_topic,
-                    key=key,
-                    value=news_item
-                )
-                
-                # Ждем подтверждения
-                record_metadata = future.get(timeout=10)
-                
-                self.logger.info(
-                    f"✅ Successfully sent to partition {record_metadata.partition}, "
-                    f"offset {record_metadata.offset}: {title[:40]}..."
-                )
-                
-                self.sent_urls.add(news_url)
-                sent_count += 1
-                
-            except Exception as e:
-                self.logger.error(f"❌ Error sending news item {idx + 1} to Kafka: {e}")
-        
-        # Принудительная отправка
-        self.producer.flush()
-        
-        self.logger.info(f"🎉 Successfully sent {sent_count} out of {len(news_items)} news items to Kafka")
-        return sent_count
+    # Удалено всё, что связано с Kafka
 
-    def collect_latest_news(self, use_rss: bool = True, use_web: bool = True, web_limit: int = 30, use_kafka: bool = True) -> int:
-        """Основной метод сбора последних новостей"""
+    def collect_latest_news(self, use_rss: bool = True, use_web: bool = True, web_limit: int = 30) -> int:
+        """Основной метод сбора последних новостей (только сохранение в JSON)"""
         self.logger.info(f"🚀 Starting latest Yahoo Finance news collection (RSS: {use_rss}, Web: {use_web})")
-        
         try:
             all_news = []
-            
             # Собираем из RSS фидов
             if use_rss:
                 rss_news = self.get_latest_news_from_rss()
                 all_news.extend(rss_news)
                 self.logger.info(f"📡 Collected {len(rss_news)} items from RSS")
-            
             if not all_news:
                 self.logger.warning("⚠️ No news collected from any source")
                 return 0
-
             with open('latest_yahoo_news.json', 'w', encoding='utf-8') as f:
                 json.dump(all_news, f, ensure_ascii=False, indent=4)
-            
-            # Отправляем в Kafka
-            if use_kafka:
-                sent_count = self.send_to_kafka(all_news)
-            
-            self.logger.info(f"✨ Collection completed. Total sent: {sent_count} news items")
-            return sent_count
-            
+            self.logger.info(f"✨ Collection completed. Total saved: {len(all_news)} news items")
+            return len(all_news)
         except Exception as e:
             self.logger.error(f"💥 Error in news collection pipeline: {e}")
             return 0
 
-    def run_continuous_collection(self, interval: int = 300, use_rss: bool = True, use_web: bool = True):
-        """Запускает непрерывный сбор последних новостей"""
-        self.logger.info(f"🔄 Starting continuous Yahoo Finance news collection every {interval} seconds")
-        self.logger.info(f"📡 Sources: RSS={use_rss}, Web Scraping={use_web}")
-        self.logger.info(f"📤 Kafka topic: {self.kafka_topic}")
-        
-        cycle_count = 0
-        
-        while True:
-            try:
-                cycle_count += 1
-                self.logger.info(f"🔄 Starting collection cycle #{cycle_count}")
-                
-                sent_count = self.collect_latest_news(use_rss=use_rss, use_web=use_web)
-                
-                self.logger.info(
-                    f"✅ Cycle #{cycle_count} completed. "
-                    f"Sent {sent_count} items. "
-                    f"Unique URLs processed: {len(self.sent_urls)}. "
-                    f"Sleeping for {interval} seconds..."
-                )
-                
-                time.sleep(interval)
-                
-            except KeyboardInterrupt:
-                self.logger.info("🛑 Stopping continuous collection...")
-                break
-            except Exception as e:
-                self.logger.error(f"💥 Error in continuous loop cycle #{cycle_count}: {e}")
-                self.logger.info("😴 Sleeping for 60 seconds before retry...")
-                time.sleep(60)
-        
-        self.producer.close()
-        self.logger.info("🏁 Yahoo Finance news collector stopped")
+    # Удалено всё, что связано с Kafka и непрерывным сбором
 
 # Использование
 if __name__ == "__main__":
-    # Конфигурация
-    KAFKA_SERVERS = 'localhost:9092'
-    KAFKA_TOPIC = 'yahoo_latest_news'
-    CHECK_INTERVAL = 300  # 5 минут
-    
     # Создаем коллектор
-    collector = YahooFinanceLatestNewsCollector(
-        kafka_bootstrap_servers=KAFKA_SERVERS,
-        kafka_topic=KAFKA_TOPIC
-    )
-    
+    collector = YahooFinanceLatestNewsCollector()
     # Разовый запуск для тестирования
-    collector.collect_latest_news(use_rss=True, use_web=False, web_limit=20, use_kafka=False)
-    
-    # Непрерывный сбор
-    # collector.run_continuous_collection(
-    #     interval=CHECK_INTERVAL,
-    #     use_rss=True,      # Используем RSS фиды
-    #     use_web=True       # Используем веб-скрейпинг
-    # )
+    collector.collect_latest_news(use_rss=True, use_web=False, web_limit=20)
